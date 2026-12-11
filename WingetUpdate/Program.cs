@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 
 namespace GitTool
 {
@@ -15,6 +16,7 @@ namespace GitTool
         private string applicationName;
         private Command command;
         private Version publishVersion;
+        private bool nosync;
 
         private enum Command
         {
@@ -82,30 +84,7 @@ namespace GitTool
             {
                 Directory.SetCurrentDirectory(program.wingetTarget);
 
-                // check if there are any unstaged git changes in this directory, if so, print error and exit
-                Git git = new Git();
-                try
-                {
-                    git.Run(0, "diff", "--quiet");
-                } 
-                catch
-                {
-                    Console.Error.WriteLine($"The --target directory has unstaged git changes. Please commit or stash them before running this tool.");
-                    return;
-                }
-
-                // use git command to lookup the name of this local fork
-                var gitForkName = git.GetForkName();
-                var mainName = git.GetMainBranchName();
-
-
-                // Sync the local fork with the upstream winget-pkgs repo, so we are working with the latest version of the manifest files.
-                Gh gh = new Gh();
-                gh.Run(0, "repo", "sync", gitForkName, "--branch", mainName);
-
-                // Checkout "master" branch and pull the latest changes
-                git.Run(0, "checkout", mainName);
-                git.Run(0, "pull");
+                program.SyncMain();
 
                 // Now run the desired command.
                 switch (program.command)
@@ -126,6 +105,35 @@ namespace GitTool
             {
                 Directory.SetCurrentDirectory(saved);
             }
+        }
+
+        private void SyncMain()
+        {
+            if (this.nosync) return;
+
+            // check if there are any unstaged git changes in this directory, if so, print error and exit
+            Git git = new Git();
+            try
+            {
+                git.Run(0, "diff", "--quiet");
+            }
+            catch
+            {
+                Console.Error.WriteLine($"The --target directory has unstaged git changes. Please commit or stash them before running this tool.");
+                return;
+            }
+
+            // use git command to lookup the name of this local fork
+            var gitForkName = git.GetForkName();
+            var mainName = git.GetMainBranchName();
+
+            // Sync the local fork with the upstream winget-pkgs repo, so we are working with the latest version of the manifest files.
+            Gh gh = new Gh();
+            gh.Run(0, "repo", "sync", gitForkName, "--branch", mainName);
+
+            // Checkout "master" branch and pull the latest changes
+            git.Run(0, "checkout", mainName);
+            git.Run(0, "pull");
         }
 
         private bool ParseCommandLine(string[] args)
@@ -155,6 +163,9 @@ namespace GitTool
 
                         this.command = Command.Publish;
                         this.publishVersion = version;
+                        break;
+                    case "--nosync":
+                        this.nosync = true;
                         break;
                     case "--help":
                         PrintUsage();
@@ -332,7 +343,7 @@ namespace GitTool
 
         private void PrintUsage()
         {
-            Console.WriteLine("Usage: GitTool --target <path> [--prune] [--publish <version>]");
+            Console.WriteLine("Usage: GitTool [--nosync] --target <path> [--prune] [--publish <version>]");
         }
     }
 }
